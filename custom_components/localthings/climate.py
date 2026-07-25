@@ -292,7 +292,14 @@ class LocalThingsClimate(LocalThingsEntity, ClimateEntity):
     async def async_set_temperature(self, **kwargs) -> None:
         temp = kwargs.get('temperature')
         if temp is not None:
-            await self.coordinator.async_send_command(self._bound, ('temperature', temp))
+            # Local fork fix: pass the current /temperatures/vs/0 item through
+            # as payload[2] so _climate_write can read-modify-write it -- this
+            # unit's firmware only honors temperature writes on that vendor
+            # resource, not the OCF-standard /temperature/desired/0 (confirmed
+            # against real hardware via the raw-write debug tool).
+            await self.coordinator.async_send_command(
+                self._bound, ('temperature', temp, self._temps_vs())
+            )
 
     async def async_set_hvac_mode(self, hvac_mode: HVACMode) -> None:
         if hvac_mode == HVACMode.OFF:
