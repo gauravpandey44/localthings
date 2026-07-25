@@ -72,19 +72,38 @@ def _first_mode(rep):
 
 
 def _climate_write(payload, rep, href=None):
-    """Map a (kind, value) command from the climate platform to the
+    """Map a (kind, value, ...) command from the climate platform to the
     (path_segs, body) for that one sub-write. `value` is already the raw device
     code (the platform maps HA<->device). async_send_command POSTs to path_segs,
     so a single desc drives writes across power/mode/temperature/wind resources.
     Read-modify-write safe: each write sends only its own field, leaving the
     resource's other fields (e.g. /mode/vs/0's opaque `options` blob) untouched.
+
+    Local fork fix: on this unit's firmware (TP1X_DA-AC-RAC-0100x, oneUiVersion
+    "7.0 Air conditioner"), the OCF-standard `/power/0` and
+    `/temperature/desired/0` resources ACK writes (2.04 Changed) but never
+    actually apply them -- confirmed via the raw-write debug tool against real
+    hardware. Only the vendor `_vs` siblings actually control the appliance, and
+    for `/temperatures/vs/0` the `x.com.samsung.da.desired` field must be sent
+    as a number, not a string -- a string value is silently ignored even though
+    the overall write still ACKs. `climate.py`'s temperature call site passes
+    the current `/temperatures/vs/0` item (via `_temps_vs()`) as payload[2] so
+    it can be read-modify-written here without a second resource fetch.
     """
-    kind, value = payload
+    kind, value = payload[0], payload[1]
     if kind == 'power':
-        return (['power', '0'], {'value': bool(value)})
+        return (['power', 'vs', '0'],
+                {'x.com.samsung.da.power': 'On' if value else 'Off'})
     if kind == 'mode':
         return (['mode', 'vs', '0'], {'x.com.samsung.da.modes': [value]})
     if kind == 'temperature':
+        item = dict(payload[2]) if len(payload) > 2 and payload[2] else None
+        if item:
+            item['x.com.samsung.da.desired'] = int(round(float(value)))
+            return (['temperatures', 'vs', '0'], {'x.com.samsung.da.items': [item]})
+        # No cached vendor item yet (e.g. first command before any poll) --
+        # fall back to the OCF-standard path rather than write a bare/partial
+        # items[] array that would clobber min/max/unit/increment.
         return (['temperature', 'desired', '0'], {'temperature': int(round(float(value)))})
     if kind == 'fan':
         return (['wind', 'strength', 'vs', '0'], {'x.com.samsung.da.modes': value})
