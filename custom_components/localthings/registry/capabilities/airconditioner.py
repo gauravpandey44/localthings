@@ -163,10 +163,17 @@ def _climate_write(payload, rep, href=None):
         # Vendor items[] array; only one item observed on every AC dump, id
         # '0'. See the docstring above for why this doesn't echo current/
         # minimum/maximum/unit back at the unit.
+        #
+        # Local fork fix: `x.com.samsung.da.desired` must be a number here,
+        # not a string -- confirmed against real TP1X_DA-AC-RAC-0100x
+        # hardware via the raw-write debug tool. A string value is silently
+        # ignored by the firmware even though the write still CoAP-ACKs
+        # (2.04 Changed), so the previous str(...) here never actually moved
+        # the setpoint on this board.
         return (['temperatures', 'vs', '0'],
                 {'x.com.samsung.da.items': [
                     {'x.com.samsung.da.id': '0',
-                     'x.com.samsung.da.desired': str(int(round(float(value))))}]})
+                     'x.com.samsung.da.desired': int(round(float(value)))}]})
     if kind == 'fan':
         return (['wind', 'strength', 'vs', '0'], {'x.com.samsung.da.modes': value})
     if kind == 'swing':
